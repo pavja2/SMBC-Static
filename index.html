@@ -33,6 +33,9 @@
     #wallet-price[data-unavailable] { font-size: 13px; font-weight: 400; letter-spacing: normal; color: #58738d; }
     #wallet-result { color: #183957; }
     .challenge-clock { margin: -8px 0 24px; color: #58738d; font-size: 13px; }
+    article.challenge-solved { border-color: #e3b0b6; background: #fffafa; }
+    .challenge-solved .challenge-clock { background: #fcecef; border-radius: 6px; padding: 8px 12px; margin-top: -8px; }
+    .challenge-solved .challenge-clock, .challenge-solved #intro-value { color: #a52f3b; font-weight: 600; }
     .challenge-clock[data-claimed] { background: #fcecef; border-radius: 6px; padding: 8px 12px; color: #a52f3b; font-weight: 600; }
     #wallet-refresh { font: inherit; font-size: 12px; color: #346595; background: transparent; border: 0; border-top: 1px solid #e8eef5; margin-top: 6px; padding: 12px 0 0; width: 100%; text-align: left; cursor: pointer; }
     #wallet-refresh:disabled { opacity: .6; cursor: wait; }
@@ -58,6 +61,7 @@
       <article class="card" aria-labelledby="challenge-title">
         <h1 id="challenge-title">Steal my Bitcoin &middot; Edition 2</h1>
         <p class="challenge-clock" id="challenge-clock" aria-label="Challenge duration" hidden></p>
+        <p id="prize-copy">This encrypted message <span id="prize-tense">contains</span> the keys to a Bitcoin wallet worth <strong id="intro-value">about $500</strong>.</p>
         <p>Recover the flag from a CMS envelope encrypted using P-256 key agreement and AES-128-GCM.</p>
 
         <section aria-labelledby="challenge-data-title">
@@ -119,6 +123,7 @@ openssl dgst -sha256 -verify pub.pem -signature proof.sig challenge.der</code></
           <h2 id="wallet-title">Prize wallet</h2>
           <a id="wallet-explorer" hidden>Explorer &nearr;</a>
         </div>
+        <p class="wallet-address"><a id="wallet-address" target="_blank" rel="noopener noreferrer"></a></p>
         <p id="wallet-preview" hidden>Preview using the original challenge wallet and launch time.</p>
         <p id="wallet-balance"></p>
         <p id="wallet-price" hidden></p>
@@ -176,9 +181,12 @@ openssl dgst -sha256 -verify pub.pem -signature proof.sig challenge.der</code></
       const clock = document.getElementById('challenge-clock');
       const balance = document.getElementById('wallet-balance');
       const price = document.getElementById('wallet-price');
+      const introValue = document.getElementById('intro-value');
+      let prizeDollars = null;
       const result = document.getElementById('wallet-result');
       const transaction = document.getElementById('winning-transaction');
       const walletLink = document.getElementById('wallet-explorer');
+      const addressLink = document.getElementById('wallet-address');
       const button = document.getElementById('wallet-refresh');
       const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'});
       const btc = sats => (sats / 1e8).toFixed(8) + ' BTC';
@@ -187,11 +195,23 @@ openssl dgst -sha256 -verify pub.pem -signature proof.sig challenge.der</code></
       clock.hidden = !Number.isFinite(start);
       price.hidden = walletLink.hidden = button.hidden = false;
       walletLink.href = explorer + path;
+      addressLink.href = explorer + path;
+      addressLink.textContent = address.slice(0, 9) + '…' + address.slice(-6);
+      addressLink.title = address;
+      addressLink.setAttribute('aria-label', 'View wallet ' + address + ' on mempool.space');
       document.getElementById('wallet-preview').hidden = !usingOriginalWallet;
 
       function tick() {
         if (!Number.isFinite(start)) return;
         const now = Date.now();
+        const card = document.querySelector('#challenge article.card');
+        card.classList.toggle('challenge-solved', Boolean(win));
+        document.getElementById('prize-tense').textContent = win ? 'contained' : 'contains';
+        introValue.textContent = win || !(prizeDollars > 0)
+          ? 'about $500'
+          : 'about ' + new Intl.NumberFormat('en-US', {
+              style: 'currency', currency: 'USD', maximumFractionDigits: 0
+            }).format(prizeDollars);
         const hours = (Math.max(0, (win?.time ?? now) - start) / 3600000).toFixed(2);
         clock.toggleAttribute('data-claimed', Boolean(win));
         clock.textContent = win ? 'Claimed after ' + hours + ' hours'
@@ -260,9 +280,11 @@ openssl dgst -sha256 -verify pub.pem -signature proof.sig challenge.der</code></
           const rate = quote.value?.USD;
           const hasPrice = Number.isFinite(rate) && rate > 0;
           price.toggleAttribute('data-unavailable', !hasPrice);
-          price.textContent = hasPrice
-            ? '≈ ' + usd.format(confirmed / 1e8 * rate)
+          const walletValue = hasPrice ? usd.format(confirmed / 1e8 * rate) : null;
+          price.textContent = walletValue
+            ? '≈ ' + walletValue
             : 'Live USD estimate unavailable';
+          prizeDollars = hasPrice ? confirmed / 1e8 * rate : null;
           if (claim.status === 'rejected') throw claim.reason;
           win = claim.value;
           result.hidden = transaction.hidden = !win;
